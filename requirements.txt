@@ -1,0 +1,33 @@
+# FastAPI MCP Multi-Agent System - Production Dependencies
+# Generated from pyproject.toml
+
+# Web Framework
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+
+# Data Validation
+pydantic>=2.5.0
+pydantic-settings>=2.1.0
+
+# Model Context Protocol
+mcp>=0.9.0
+
+# HTTP Client
+httpx>=0.26.0
+
+# Database Drivers
+neo4j>=5.16.0
+redis>=5.0.1
+
+# File Handling
+python-multipart>=0.0.6
+aiofiles>=23.2.1
+
+# WebSocket Support
+websockets>=12.0
+
+# Git Operations
+gitpython>=3.1.40
+
+# AI/LLM Integration
+anthropic>=0.18.0
