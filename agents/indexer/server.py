@@ -126,9 +126,12 @@ class IndexerAgent:
         # Start indexing in background
         asyncio.create_task(self._index_repository_task(job, incremental))
         
+        # Handle status - it might be an enum or already a string
+        status_value = job.status.value if hasattr(job.status, 'value') else str(job.status)
+        
         return {
             "job_id": str(job.job_id),
-            "status": job.status.value,
+            "status": status_value,
             "repository_url": repository_url,
         }
     

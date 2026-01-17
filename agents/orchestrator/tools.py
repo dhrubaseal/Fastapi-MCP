@@ -35,7 +35,8 @@ async def analyze_query_intent(
     if context and context.messages:
         recent_messages = context.messages[-3:]  # Last 3 messages
         conversation_history = "\n".join(
-            f"{msg.role.value}: {msg.content}" for msg in recent_messages
+            f"{msg.role.value if hasattr(msg.role, 'value') else str(msg.role)}: {msg.content}" 
+            for msg in recent_messages
         )
     
     conversation_context = f"Recent conversation:\n{conversation_history}\n" if conversation_history else ""
@@ -247,11 +248,20 @@ def determine_agent_routing(analysis: QueryAnalysis) -> Dict[str, List[str]]:
     routing: Dict[str, List[str]] = {}
     
     for agent_type in analysis.required_agents:
-        if agent_type == AgentType.ORCHESTRATOR:
-            continue  # Orchestrator doesn't need to call itself
+        # Handle both enum and string values
+        if isinstance(agent_type, str):
+            agent_type_enum = AgentType(agent_type)
+            agent_name = agent_type
+        else:
+            agent_type_enum = agent_type
+            agent_name = agent_type.value if hasattr(agent_type, 'value') else str(agent_type)
         
-        agent_name = agent_type.value
-        tools = analysis.suggested_tools.get(agent_type, [])
+        # Skip orchestrator
+        if agent_type_enum == AgentType.ORCHESTRATOR or agent_name == "orchestrator":
+            continue
+        
+        # Get tools from suggested_tools (need to check with enum key)
+        tools = analysis.suggested_tools.get(agent_type_enum, [])
         
         if tools:
             routing[agent_name] = tools
@@ -262,7 +272,7 @@ def determine_agent_routing(analysis: QueryAnalysis) -> Dict[str, List[str]]:
                 AgentType.GRAPH_QUERY: ["find_entity"],
                 AgentType.CODE_ANALYST: ["analyze_function"],
             }
-            routing[agent_name] = default_tools.get(agent_type, [])
+            routing[agent_name] = default_tools.get(agent_type_enum, [])
     
     return routing
 

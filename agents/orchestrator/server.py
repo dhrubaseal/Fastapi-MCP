@@ -226,10 +226,19 @@ class OrchestratorAgent:
             
             # TODO: Actually call other agents via HTTP
             # For now, create a basic response
+            # Handle enum values - they might be enums or strings after serialization
+            intent_str = analysis.intent.value if hasattr(analysis.intent, 'value') else str(analysis.intent)
+            agents_list = []
+            for a in analysis.required_agents:
+                if hasattr(a, 'value'):
+                    agents_list.append(a.value)
+                else:
+                    agents_list.append(str(a))
+            
             response_text = (
-                f"Query analyzed with intent: {analysis.intent.value}\n"
+                f"Query analyzed with intent: {intent_str}\n"
                 f"Complexity: {analysis.complexity_score:.2f}\n"
-                f"Agents to invoke: {', '.join(a.value for a in analysis.required_agents)}\n"
+                f"Agents to invoke: {', '.join(agents_list)}\n"
                 f"Entities identified: {', '.join(analysis.entities)}"
             )
             
@@ -239,9 +248,17 @@ class OrchestratorAgent:
             context.active_entities = analysis.entities
             await self.memory.update_session(context)
             
+            # Convert agents to strings for storage
+            agents_str = []
+            for a in analysis.required_agents:
+                if hasattr(a, 'value'):
+                    agents_str.append(a.value)
+                else:
+                    agents_str.append(str(a))
+            
             await self.memory.store_routing_decision(
                 query=query,
-                agents=[a.value for a in analysis.required_agents],
+                agents=agents_str,
             )
             
             return {

@@ -75,11 +75,14 @@ async def chat(request: ChatRequest):
                     detail="Failed to process query",
                 )
             
-            result = response.json()
+            response_data = response.json()
+            # Extract result from {"result": {...}} wrapper
+            result = response_data.get("result", response_data)
         
         # Extract response
         response_text = result.get("response", "I couldn't generate a response.")
-        agents_used = result.get("analysis", {}).get("required_agents", [])
+        analysis = result.get("analysis", {})
+        agents_used = analysis.get("required_agents", [])
         
         # Add assistant message to context
         assistant_message = Message(role=MessageRole.ASSISTANT, content=response_text)
@@ -93,10 +96,25 @@ async def chat(request: ChatRequest):
             len(agents_used),
         )
         
+        # Convert agent strings to AgentType enums, handling both string and enum values
+        agent_types = []
+        for agent in agents_used:
+            if agent != "orchestrator":
+                try:
+                    # Handle both string and AgentType enum
+                    if isinstance(agent, str):
+                        agent_types.append(AgentType(agent))
+                    else:
+                        # Already an enum, get its value
+                        agent_str = agent.value if hasattr(agent, 'value') else str(agent)
+                        agent_types.append(AgentType(agent_str))
+                except (ValueError, TypeError) as e:
+                    logger.warning("Invalid agent type: %s, error: %s", agent, e)
+        
         return ChatResponse(
             message=response_text,
             session_id=session_id,
-            agents_used=[AgentType(a) for a in agents_used if a != "orchestrator"],
+            agents_used=agent_types,
             execution_time_ms=execution_time_ms,
             sources=[],
         )
@@ -124,7 +142,7 @@ async def get_chat_history(session_id: UUID):
             "session_id": str(session_id),
             "messages": [
                 {
-                    "role": msg.role.value,
+                    "role": msg.role.value if hasattr(msg.role, 'value') else str(msg.role),
                     "content": msg.content,
                     "timestamp": msg.timestamp.isoformat(),
                 }

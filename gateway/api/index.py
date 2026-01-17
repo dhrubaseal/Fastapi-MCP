@@ -52,7 +52,9 @@ async def trigger_indexing(request: IndexRequest):
                     detail="Failed to start indexing",
                 )
             
-            result = response.json()
+            response_data = response.json()
+            # Extract result from {"result": {...}} wrapper
+            result = response_data.get("result", response_data)
         
         logger.info("Started indexing job for %s", request.repository_url)
         return result
@@ -93,7 +95,10 @@ async def get_indexing_status(job_id: UUID):
                     detail="Job not found",
                 )
             
-            return response.json()
+            response_data = response.json()
+            # Extract result from {"result": {...}} wrapper
+            result = response_data.get("result", response_data)
+            return result
     
     except Exception as e:
         logger.error("Status check failed: %s", e, exc_info=True)

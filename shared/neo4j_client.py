@@ -111,14 +111,52 @@ class Neo4jClient:
         Args:
             entity: Entity data dictionary
         """
+        # Sanitize entity to ensure only primitive types
+        sanitized_entity = self._sanitize_entity(entity)
+        
+        # Use MERGE on qualified_name to handle duplicates (unique constraint)
         query = """
-        CREATE (e:Entity)
+        MERGE (e:Entity {qualified_name: $entity.qualified_name})
         SET e = $entity
         RETURN e
         """
         
-        await self.execute_query(query, {"entity": entity})
-        logger.debug("Created entity: %s", entity.get("id"))
+        await self.execute_query(query, {"entity": sanitized_entity})
+        logger.debug("Created/updated entity: %s", entity.get("id"))
+    
+    def _sanitize_entity(self, entity: Dict[str, Any]) -> Dict[str, Any]:
+        """Sanitize entity properties for Neo4j storage.
+        
+        Neo4j only accepts primitive types (str, int, float, bool) or arrays thereof.
+        Nested dictionaries and objects are converted to JSON strings.
+        
+        Args:
+            entity: Entity dictionary
+            
+        Returns:
+            Sanitized entity dictionary
+        """
+        import json
+        sanitized = {}
+        for key, value in entity.items():
+            if value is None:
+                sanitized[key] = None
+            elif isinstance(value, (str, int, float, bool)):
+                sanitized[key] = value
+            elif isinstance(value, list):
+                # Check if list contains only primitives
+                if all(isinstance(item, (str, int, float, bool)) for item in value):
+                    sanitized[key] = value
+                else:
+                    # Convert complex list to JSON string
+                    sanitized[key] = json.dumps(value)
+            elif isinstance(value, dict):
+                # Convert nested dict to JSON string
+                sanitized[key] = json.dumps(value)
+            else:
+                # Convert other types to string
+                sanitized[key] = str(value)
+        return sanitized
     
     async def create_entities_batch(self, entities: List[Dict[str, Any]]) -> None:
         """Create multiple entities in a single transaction.
@@ -129,14 +167,38 @@ class Neo4jClient:
         if not entities:
             return
         
-        query = """
+        # Sanitize all entities to ensure only primitive types
+        sanitized_entities = [self._sanitize_entity(e) for e in entities]
+        
+        # Use MERGE on qualified_name to handle duplicates (unique constraint)
+        # Only set id on CREATE to avoid constraint violations with existing nodes
+        # Try with APOC first, fallback to simpler approach
+        query_with_apoc = """
         UNWIND $entities AS entity
-        CREATE (e:Entity)
-        SET e = entity
+        MERGE (e:Entity {qualified_name: entity.qualified_name})
+        ON CREATE SET e = entity
+        ON MATCH SET e += apoc.map.removeKeys(entity, ['id'])
         """
         
-        await self.execute_query(query, {"entities": entities})
-        logger.info("Created %d entities in batch", len(entities))
+        query_without_apoc = """
+        UNWIND $entities AS entity
+        MERGE (e:Entity {qualified_name: entity.qualified_name})
+        ON CREATE SET e = entity
+        ON MATCH SET e.name = entity.name,
+                     e.type = entity.type,
+                     e.file_path = entity.file_path,
+                     e.line_start = entity.line_start,
+                     e.line_end = entity.line_end,
+                     e.docstring = entity.docstring,
+                     e.metadata = entity.metadata
+        """
+        
+        try:
+            await self.execute_query(query_with_apoc, {"entities": sanitized_entities})
+        except Exception:
+            # Fallback if APOC not available
+            await self.execute_query(query_without_apoc, {"entities": sanitized_entities})
+        logger.info("Created/updated %d entities in batch", len(entities))
     
     async def create_relationship(
         self,
@@ -157,9 +219,10 @@ class Neo4jClient:
         props_str = ", ".join(f"r.{k} = ${k}" for k in props.keys())
         props_str = f", {props_str}" if props_str else ""
         
+        # Use MERGE to avoid duplicate relationships
         query = f"""
         MATCH (a:Entity {{id: $from_id}}), (b:Entity {{id: $to_id}})
-        CREATE (a)-[r:{relationship_type.value} {props_str}]->(b)
+        MERGE (a)-[r:{relationship_type.value} {props_str}]->(b)
         RETURN r
         """
         
